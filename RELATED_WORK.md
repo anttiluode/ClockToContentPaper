@@ -22,6 +22,13 @@ novelty claim.
   in others". Supports the picture, lowers its novelty.
 - Head-level KV policies: DuoAttention (2410.10819), RazorAttention (2407.15891). Relevant to 004/005.
 
-Consequence for the paper: frame it as a replication and extension of the RoPE "deposit head" finding in
-pretrained models, with a new intervention (clock rescaling plus restoration). Do not claim discovery of the
-concentration itself.
+Consequence for the paper (revised after Astra and Claude read Gu et al. in full, 28 Dec): I overstated the
+overlap. Gu et al. train small models (6 layers, width 256) from scratch on a synthetic distance task and ablate
+heads; no pretrained model, no second family, no clock rescaling, no restoration, no test of downstream heads.
+Frame: independent convergence with Gu et al. on "position concentrates in a few early heads", extended to a
+pretrained LLM with a rescue design (slow the clock, restore 6 heads). Do not claim the concentration itself.
+Cite Gu's ablation effect qualitatively: their Figure 9 shows two large outliers (L1 h3 ~63%, L2 h12 ~58.5% from
+96.7%, read off the plot by Astra), not one; numbers are plotted, not printed. Their appendix (pp. 24-25) reports
+that the RoPE models fail to generalise compositional position tasks beyond training length.
+Working title (Astra): From Clock to Content: Causal Localization and Restoration of Positional Computation in
+Pretrained Transformers.
