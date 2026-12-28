@@ -1,0 +1,258 @@
+# From Clock to Content: Causal Localization and Restoration of Positional Computation in Pretrained Transformers
+
+**Antti Luode** (independent, Helsinki), with AI research assistants (see Contributions). Draft, 28 December 2026.
+
+## Abstract
+
+Rotary position embeddings (RoPE) give a transformer one shared clock: every query and key is rotated by an
+angle proportional to its position. We ask which parts of a pretrained model actually depend on that clock. We
+slow it (all rotary frequencies × 0.5) and then restore the outputs of chosen heads from the unslowed run. In
+Qwen3-1.7B, slowing the clock drops induction accuracy from 96.9% to 14.7%. Restoring six heads out of 448,
+chosen by their attention to the previous token, brings it back to 95.7%. Six random heads from the same layers
+repair about 1%. Slowing the rotation only inside the key/value groups that hold these heads reproduces 96% of
+the damage, and slowing it only in the induction heads does no harm. The induction heads read content, not time.
+In a preregistered replication with an automatic head-selection rule, the six-head repair of induction holds in
+two more families: SmolLM2-1.7B (94.7%) and Pythia-1b, which rotates only a quarter of each head (96.3%). On
+ordinary text the picture depends on the model. Six heads repair 81% of the loss increase in Qwen3 and 75% in
+Pythia but only 38% in SmolLM2, and the clock heads sit in different layers in each family. This independently
+converges with Gu et al. (2026), who found position concentrating in a few early heads of small RoPE models
+trained from scratch. It extends that finding to pretrained models, using a rescue design instead of ablation.
+
+## 1. Introduction
+
+A RoPE transformer has no separate position vector. Position exists only as rotation inside each attention
+score. Many heads could read it. In practice, the circuits studied in pretrained models suggest that few do: a
+previous-token head finds the token before, and an induction head later matches on what that head wrote (Olsson
+et al. 2022). If that is general, then position is *read* by a small set of heads and *converted into content*
+that the rest of the network uses without consulting the clock.
+
+That claim can be tested causally without training anything. Slow the clock everywhere, so that every head sees
+wrong angles, then give back the correct outputs of a chosen few. If those few are where time is read, the model
+should recover. If position is read throughout, it should not. We call this a rescue experiment. It asks a
+different question from ablation: not "is this head necessary?" but "is this head *sufficient* to supply what
+the disturbed clock took away?"
+
+The work was motivated by songbird cooling experiments, in which cooling one timing area slows the song while
+downstream areas keep working on what they receive (Long and Fee 2008). We make no claim of biological
+equivalence. The question carried over is a structural one: which parts keep time, and which only read what the
+timekeepers wrote?
+
+Contributions:
+1. A clock-rescaling and restoration protocol for pretrained RoPE models. No training, exact patching, and a
+   self-check that restoring all heads reproduces the normal model exactly.
+2. Localization in Qwen3-1.7B: six heads sufficient for rescue, 12% of key/value groups carrying 96% of the
+   damage, and the induction heads unaffected by their own rotation.
+3. Evidence that downstream heads read content. In three families, 79 of 80 induction heads keep their target
+   whatever clock the past was written on. A weight analysis shows previous-token heads writing into the
+   non-rotating planes of the induction keys.
+4. A preregistered cross-family replication on induction and on ordinary text, including one failed prediction.
+
+## 2. Related work
+
+**Concentrated positional heads.** Gu et al. (ICLR 2026, arXiv 2505.13027) train small models (6 layers, width
+256) from scratch on a synthetic distance task. With RoPE, positional processing in the shallow layers gathers
+into one head, whose ablation cuts accuracy sharply. Their Figure 9 also shows a second large outlier in layer 2.
+ALiBi and relative encodings spread position out instead. Our results converge with theirs independently. We
+differ in using pretrained production models, three families, rescue rather than ablation, and a test of the
+downstream heads. We also find that "first layer" does not transfer: the clock heads sit in layers 0–2 in
+Qwen3, 1–6 in Pythia and 4–17 in SmolLM2. Their appendix reports that their RoPE models fail to generalize
+compositional position tasks beyond training length. Pretrained models may therefore develop more general
+positional machinery than single-task models.
+
+**Rotary frequencies.** Barbero et al. (2024, arXiv 2410.06205) show that fast rotary frequencies carry position
+and slow ones carry meaning. Our earlier work replicated this split. Others report positional heads defined at the
+dimension level (Hong et al., arXiv 2410.08703). They also report that zeroing fast rotary pairs breaks
+previous-token heads, and that low-frequency dimensions matter for retrieval (arXiv 2611.35333; arXiv 2606.21249).
+
+**Induction circuits.** The previous-token → induction circuit is well established (Olsson et al. 2022). We do
+not claim it. We use it as the case where a clock-dependent and a clock-independent component can be told apart.
+
+**Heads with different context needs.** DuoAttention (arXiv 2410.10819) and RazorAttention (arXiv 2407.15891)
+split heads into local and long-range kinds for KV-cache policy. Production models interleave layers with and
+without rotary encoding (Llama 4; Cohere, arXiv 2501.18795). Both suggest that much of a model can work without a
+clock. Our results give one causal account of why.
+
+## 3. Methods
+
+**Clock rescaling.** All rotary inverse frequencies are multiplied by s (s = 0.5 primary, 0.67 secondary).
+Positions are unchanged, so a head sees the right token order with angles that are wrong by a factor s. For
+selective rescaling, the rotation is applied with scale s only inside chosen key/value groups. Qwen3 shares each
+key head between two query heads, so the unit is a group of two. Self-check: rescaling all groups through the
+wrapper reproduces the globally slowed model exactly.
+
+**Restoration (rescue).** The model is run once at normal speed and each head's output is recorded at the input
+of the attention output projection. In the slowed run, the chosen heads' outputs are replaced by the recorded
+ones and everything else is computed normally. Repair = (score_arm − score_slowed) / (score_normal −
+score_slowed). Self-check: restoring every head reproduces the normal model exactly (pilot, all three models).
+
+**Head choice.** In the original Qwen3 study, the heads came from an earlier analysis (CoolingProbe part 3). In
+the replication, a fixed rule chooses them at normal speed: the mean attention from query t to key t−1 over
+queries 10–49 of the first copy of 8 induction sequences. The top six by that score are the *clock heads*; all
+heads above 0.2 form the *clock family*. Random controls: five draws, each taking one head from the layer of each
+clock head and excluding the family. On Qwen3, the rule picks exactly the six heads chosen by hand before.
+
+**Tasks.** Induction: 48 random-token sequences of 50 tokens, each shown twice; greedy accuracy on the 49
+predictions in the second copy. Text: 32 passages of 128 tokens from WikiText-103 validation; mean next-token
+loss on positions 16–127. float32, eager attention, TF32 off.
+
+**Preregistration.** Every experiment had its predictions committed to version control before it ran. Failures
+are reported as such, and changes made after a commit are listed with their reasons. The replication's record is
+in `PREDICTIONS.md` (commit a9c0944) and `README.md`.
+
+## 4. Results
+
+### 4.1 Six heads rescue a fully slowed model (Qwen3-1.7B)
+
+| condition (s = 0.5, unless noted) | induction accuracy |
+|---|---|
+| normal | 96.9% |
+| whole model slowed | 14.7% |
+| slowed, 6 previous-token heads restored | 95.7% (98% of the drop repaired) |
+| slowed, 6 random heads from the same layers restored (5 draws) | 1% repaired |
+| slowed, 32-head previous-token family restored | 99% repaired |
+| only the 14 induction heads slowed | 96.9% (no loss) |
+| s = 0.67: whole model slowed / 6 heads restored | 83.2% / 96.4% |
+
+Slowing the rotation only inside chosen groups localizes the damage:
+
+| groups slowed (of 224) | share of the full damage, s = 0.5 | s = 0.67 |
+|---|---|---|
+| 5 groups holding the 6 clock heads | 71% | 54% |
+| 27 groups holding the 32-head family | 96% | 89% |
+| the other 197 groups | 1% | 2% |
+| 11 groups holding the 14 induction heads | 0% | 0% |
+
+The six strongest heads carry half to three quarters of the effect, and the weaker family members carry the
+rest. Slowing the induction heads' own rotation does nothing. The damage reaches them only through what the
+clock heads write.
+
+### 4.2 Downstream heads read content, not time
+
+If induction heads match on content, they should not care which clock the past was *written* on. We wrote a
+64-token context on a rescaled clock (positions n/s) and read the next 8 tokens on the normal clock, for
+s = 0.67–1.5, and fitted for each head a clock fraction f: 1 for a head that attends by time, 0 for one that
+attends by content.
+
+| | Qwen3-1.7B | SmolLM2-1.7B | Pythia-1b |
+|---|---|---|---|
+| induction heads with \|f\| < 0.2 | 41/41 | 28/29 | 10/10 |
+| heads with ≥ 20% attention on the past: f near 0 | 94% | 95% | 92% |
+
+In all three families, 79 of 80 induction heads are clock-immune. The heads that do move with the clock (the local
+heads) move only through the fast rotary planes. In Qwen3 and SmolLM2, without the rotation they lose about 97% of
+their recency preference, so their sense of "recent" comes from the rotation alone, not from a counter hidden in the residual
+stream.
+
+The weights point the same way. For the 55 pairs of a previous-token head writing into an induction head's key,
+we measured how strongly the sender's output lands in the key's non-rotating planes (wavelength > 16× context)
+relative to its rotating ones. Previous-token heads favor the non-rotating planes: median 1.20, against 1.00 for
+other heads in the same layers, and every pair sits at the top of its layer. One control failed: on the query
+side, the early heads also stand out, and head (0,2) composes strongly with everything. Combined with 4.1, the
+picture is:
+1. A clock head uses the fast planes to find the token before.
+2. It writes that token's identity into planes that do not turn.
+3. The induction head matches on those planes.
+
+### 4.3 The rescue generalizes across families (preregistered)
+
+![Damage repaired by restoring heads in three models](figures/repair.png)
+
+*Figure 1. Share of the damage repaired at s = 0.5. Heads chosen by the automatic rule.*
+
+| model | heads | induction normal → slowed | 6 clock heads | family (size) | 6 random |
+|---|---|---|---|---|---|
+| Qwen3-1.7B | 448 | 96.9% → 14.7% | 98.5% | 99.2% (32) | 0.0% |
+| SmolLM2-1.7B | 768 | 92.9% → 4.2% | 94.7% | 96.0% (30) | 0.2% |
+| Pythia-1b | 128 | 95.3% → 24.1% | 96.3% | 98.5% (15) | 2.8% |
+
+All induction predictions held: slowing costs ≥ 30 points, six heads repair ≥ 70%, the family ≥ 90%, random
+heads ≤ 10%. They also held in Pythia, which rotates only 25% of each head's dimensions. At s = 0.67 (not scored),
+six heads repair 96–100%.
+
+### 4.4 On ordinary text, the clock is used more widely, and how widely depends on the model
+
+| model | text loss normal → slowed | 6 clock heads | family | 6 random |
+|---|---|---|---|---|
+| Qwen3-1.7B | 3.32 → 3.83 | 80.7% | 90.2% | 5.1% |
+| SmolLM2-1.7B | 2.71 → 3.30 | **38.4%** | **66.7%** | 2.0% |
+| Pythia-1b | 3.13 → 3.53 | 74.7% | 83.8% | 9.6% |
+
+The text prediction (family ≥ 70%, six heads ≥ 40%, in every model) **failed** in SmolLM2 and held in the other
+two. In SmolLM2, restoring all 30 previous-token heads undoes only two thirds of the damage on text, while the
+same heads repair 96% of induction. Ordinary text in that model uses the clock beyond the previous-token heads.
+The rule that picks heads by offset-1 attention does not find those other uses.
+
+An independent measurement on natural text agrees for Qwen3 (CoolingTheLens). Slowing the clock changes the
+model's Jacobian lens, the map from a hidden state to the output words it pushes toward, mostly in the part that
+acts on later tokens. Slowing only the 27 clock groups gives 94% of that change in the early layers. Slowing 27
+random groups, matched per layer, gives 19%. Deep in the network, the next-token part of the lens barely moves
+(1 − cos 0.004) while the later-token part still does.
+
+### 4.5 A negative result: sparing clock heads from position interpolation
+
+If clock heads are where position is read, one might spare them when squeezing positions to read past the
+trained length (position interpolation). In Pythia-410m at 4,096 tokens (trained on 2,048), that was the worst
+choice. Squeezing all heads gave a loss of 3.35. Sparing the 30 clock heads gave 6.27 (+87%), and sparing 30
+random heads gave 4.79 (+43%). It was worse on all 9 texts at both lengths tested. A reading after the fact,
+untested: a spared clock head sees rotation angles beyond anything in training, and the clock heads are exactly
+the heads most sensitive to angle. Localization tells you where the clock is read. It does not tell you that
+those heads should be left alone.
+
+## 5. Discussion
+
+**What is shown.** In three pretrained RoPE families, a handful of heads chosen by a simple rule are sufficient
+to restore induction after the whole model's clock has been disturbed, while matched random heads restore almost
+nothing. In Qwen3, the damage is localized to the groups holding those heads, and the downstream induction heads
+are immune to their own rotation. The mechanism suggested by the weights is that time is read once and written
+as content.
+
+**What is not shown.** The clean form of the claim holds for induction. On ordinary text, it holds approximately
+in two models and fails in the third. The difference between families is real and unexplained. SmolLM2 has a
+higher rotary base (130,000 against 10,000 in Pythia) and more, smaller heads, but we have not tested which
+matters. Restoring a head's output also restores whatever content it carries, not only its positional reading,
+so "the clock heads supply position" is the simplest reading, not the only one.
+
+**Why it matters.** If time is read in a few places and passed on as content, the rest of the network can in
+principle run without a clock. Production models that leave out rotary encoding in some layers are consistent
+with this. The rescue protocol gives a direct, training-free way to measure how much of a given model depends
+on the clock, and where. It also says something practical about long-context methods. The clock heads are the
+sensitive point: methods that change the clock should be judged by what they do to these heads (Section 4.5).
+
+## 6. Limitations
+
+- Models of 1–1.7B parameters only, three families, two clock speeds.
+- Induction is a synthetic task. The text measure is mean next-token loss on 32 passages of 128 tokens.
+- The original Qwen3 localization (4.1) and the read-cold/write-warm test (4.2) were run before the replication
+  and used heads from an earlier analysis. The automatic rule later chose the same six Qwen3 heads.
+- Selective rescaling in Qwen3 affects pairs of query heads that share a key head.
+- No confidence intervals on the repair fractions. The random-head controls (5 draws) are the main reference.
+- The weight analysis (4.2) had a failed control on the query side.
+- Novelty beyond the work cited has not been fully checked.
+
+## 7. Reproducibility
+
+Code, raw results and preregistered predictions are public in separate repositories: ClockToContent (4.1),
+CoolingProbe parts 3–7 (4.2), CoolingTheLens (4.4), ClockHeadInterpolation (4.5), and this folder (4.3–4.4):
+`python generalise.py qwen|smol|pythia`, about 3–5 minutes per model on a 12 GB consumer GPU, and `python
+make_figure.py`. A broader illustrated account is in WhereTimeBecomesContent.
+
+## Contributions
+
+Antti Luode chose the questions, the songbird framing and the rule that predictions are committed before each
+run, and directed the work. The experiments were designed, coded and run with AI research assistants working in
+separate sessions: Claude (Anthropic, Opus 5.5), in several sessions, and Astra (an OpenAI Codex session). Astra proposed
+controls, read Gu et al. in full, and caught errors in several analyses. Gemini (Google) contributed mathematical
+criticism. Every number in this paper comes from code and logs in the repositories listed above.
+
+## References
+
+- Barbero, F. et al. (2024). Round and round we go! What makes rotary positional encodings useful? arXiv 2410.06205.
+- Gu, Chen, Zhang, Zhang and Hu (2026). Deconstructing positional information: from attention logits to training biases. ICLR 2026, arXiv 2505.13027.
+- Hong et al. (2024) [authors to check]. On the token distance modeling ability of higher RoPE attention dimension. arXiv 2410.08703.
+- Long, M. A. and Fee, M. S. (2008). Using temperature to analyse temporal dynamics in the songbird motor pathway. Nature 456, 189–194.
+- Olsson, C. et al. (2022). In-context learning and induction heads. Transformer Circuits Thread.
+- Xiao, G. et al. (2024). DuoAttention: efficient long-context LLM inference with retrieval and streaming heads. arXiv 2410.10819.
+- Tang, H. et al. (2024). RazorAttention: efficient KV cache compression through retrieval heads. arXiv 2407.15891.
+- Yang et al. (2025) [authors to check]. Rope to Nope and back again: a new hybrid attention strategy. arXiv 2501.18795.
+- arXiv 2606.21249. Does RoPE prevent or degrade retrieval heads? (authors to be added after reading)
+- arXiv 2611.35333. What survives the reset: induction circuits in natural-language pre-pretraining. (authors to be added after reading)
