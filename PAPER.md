@@ -9,8 +9,9 @@ angle proportional to its position. We ask which parts of a pretrained model act
 slow it (all rotary frequencies × 0.5) and then restore the outputs of chosen heads from the unslowed run. In
 Qwen3-1.7B, slowing the clock drops induction accuracy from 96.9% to 14.7%. Restoring six heads out of 448,
 chosen by their attention to the previous token, brings it back to 95.7%. Six random heads from the same layers
-repair about 1%. Slowing the rotation only inside the key/value groups that hold these heads reproduces 96% of
-the damage, and slowing it only in the induction heads does no harm. The induction heads read content, not time.
+repair about 1%. Slowing the rotation only inside the 5 key/value groups that hold these six heads reproduces 71%
+of the damage; inside the 27 groups of the wider 32-head previous-token family, 96%. Slowing it only in the
+induction heads does no harm. The induction heads read content, not time.
 In a preregistered replication with an automatic head-selection rule, the six-head repair of induction holds in
 two more families: SmolLM2-1.7B (94.7%) and Pythia-1b, which rotates only a quarter of each head (96.3%). On
 ordinary text the picture depends on the model. Six heads repair 81% of the loss increase in Qwen3 and 75% in
@@ -54,8 +55,8 @@ Contributions:
 into one head, whose ablation cuts accuracy sharply. Their Figure 9 also shows a second large outlier in layer 2.
 ALiBi and relative encodings spread position out instead. Our results converge with theirs independently. We
 differ in using pretrained production models, three families, rescue rather than ablation, and a test of the
-downstream heads. We also find that "first layer" does not transfer: the clock heads sit in layers 0–2 in
-Qwen3, 1–6 in Pythia and 4–17 in SmolLM2. Their appendix reports that their RoPE models fail to generalize
+downstream heads. We also find that "first layer" does not transfer: the six clock heads sit in layers
+0–2, 15 and 20 in Qwen3 (four early, two late), 1–6 in Pythia and 4–17 in SmolLM2. Their appendix reports that their RoPE models fail to generalize
 compositional position tasks beyond training length. Pretrained models may therefore develop more general
 positional machinery than single-task models.
 

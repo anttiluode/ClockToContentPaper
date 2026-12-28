@@ -2,15 +2,18 @@
 python generalise.py MODEL [--pilot]   MODEL in qwen | smol | pythia   -> results_MODEL.json
 float32, eager attention. Device: CUDA if free (planned CPU; changed 28 Dec, TF32 off, no effect on method).
 """
-import json, sys, time
+import json, os, sys, time
+from huggingface_hub import hf_hub_download
 import numpy as np
 import pyarrow.parquet as pq
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 MODELS = {"qwen": "Qwen/Qwen3-1.7B", "smol": "HuggingFaceTB/SmolLM2-1.7B", "pythia": "EleutherAI/pythia-1b-deduped"}
-WIKI = ("C:/Users/antti/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/"
-        "b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-103-raw-v1/validation-00000-of-00001.parquet")
+# WikiText-103 raw validation, Salesforce/wikitext revision b08601e04326c79dfdd32d625aee71d232d685c3
+WIKI = os.environ.get("WIKITEXT_PARQUET") or hf_hub_download(
+    "Salesforce/wikitext", "wikitext-103-raw-v1/validation-00000-of-00001.parquet", repo_type="dataset",
+    revision="b08601e04326c79dfdd32d625aee71d232d685c3")
 NSEQ, LREP, NPAS, LPAS, BATCH = 48, 50, 32, 128, 8
 SCALES = [0.5, 0.67]
 torch.set_grad_enabled(False)

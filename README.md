@@ -40,14 +40,16 @@ At s = 0.67 (not scored) the pattern is the same: induction repair 96-100% for t
   an otherwise fully slowed model brings induction back.
 - On ordinary text, the clock matters beyond the previous-token heads, and how much varies by model. SmolLM2 uses
   it most widely: restoring 30 family heads undoes only two thirds of the text damage.
-- Where the clock heads sit differs too. In Qwen3 they are mostly in layers 0-2, in Pythia layers 1-6, in
-  SmolLM2 layers 4-17. "Early layers" (Gu et al.'s first-layer deposit head) is not universal in pretrained models.
+- Where the clock heads sit differs too. In Qwen3 four are in layers 0-2 and two in layers 15 and 20,
+  in Pythia layers 1-6, in SmolLM2 layers 4-17. "Early layers" (Gu et al.'s first-layer deposit head) is not universal in pretrained models.
 
 ## Changes after the predictions commit
 - Device: CUDA instead of the planned CPU, after the GPU was handed over (float32, TF32 off; no method change).
 - Pythia's tokenizer files were missing from the local cache; downloaded from Hugging Face and the Pythia run
   repeated. The first attempt crashed before any measurement.
+- After the run, the WikiText path was made portable (Hugging Face download at the same dataset revision; the
+  file's SHA-256 matches the one used). No other code change.
 
 ## Run
 `python generalise.py qwen|smol|pythia [--pilot]` -> `results_*.json`. About 3-5 minutes per model on an RTX 3060.
-Logs: `run_*.log`. The pilot also checked that restoring every head reproduces the normal model exactly.
+Logs: `run_*.log`. Paper draft: [PAPER.md](PAPER.md); figure: `python make_figure.py`. The pilot also checked that restoring every head reproduces the normal model exactly.
