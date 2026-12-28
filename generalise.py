@@ -1,6 +1,6 @@
 """Does the clock-head repair generalise across models and to ordinary text? Predictions in PREDICTIONS.md.
 python generalise.py MODEL [--pilot]   MODEL in qwen | smol | pythia   -> results_MODEL.json
-CPU only, float32, eager attention.
+float32, eager attention. Device: CUDA if free (planned CPU; changed 28 Dec, TF32 off, no effect on method).
 """
 import json, sys, time
 import numpy as np
@@ -15,11 +15,14 @@ NSEQ, LREP, NPAS, LPAS, BATCH = 48, 50, 32, 128, 8
 SCALES = [0.5, 0.67]
 torch.set_grad_enabled(False)
 torch.set_num_threads(8)
+torch.backends.cuda.matmul.allow_tf32 = False
+torch.backends.cudnn.allow_tf32 = False
+DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 key = sys.argv[1]; pilot = "--pilot" in sys.argv
 name = MODELS[key]
 m = AutoModelForCausalLM.from_pretrained(name, local_files_only=True, dtype=torch.float32, attn_implementation="eager")
-m.eval(); cfg = m.config
+m.to(DEV).eval(); cfg = m.config
 NL, NH = cfg.num_hidden_layers, cfg.num_attention_heads
 HD = getattr(cfg, "head_dim", None) or cfg.hidden_size // NH
 if key == "pythia":
@@ -61,7 +64,7 @@ def run(x, mode, patch=frozenset()):
 
 
 def ind_score(logits, x):   # number correct in the second copy
-    t = torch.arange(LREP, 2 * LREP - 1)
+    t = torch.arange(LREP, 2 * LREP - 1, device=x.device)
     return float((logits[:, t].argmax(-1) == x[:, t + 1]).sum())
 
 
@@ -85,9 +88,10 @@ def data():
 def main():
     seqs, pas = data()
     if pilot: seqs, pas = seqs[:4], pas[:4]
+    seqs, pas = seqs.to(DEV), pas.to(DEV)
     set_scale(1.0); STATE["mode"] = None
     A = torch.stack(m(seqs[:8, :LREP], output_attentions=True).attentions, 1)
-    q = torch.arange(10, LREP)
+    q = torch.arange(10, LREP, device=DEV)
     off1 = A[..., q, q - 1].mean((0, -1)); del A
     order = sorted(((float(off1[l, h]), l, h) for l in range(NL) for h in range(NH)), reverse=True)
     clock = [(l, h) for _, l, h in order[:6]]
