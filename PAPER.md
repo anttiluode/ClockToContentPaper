@@ -18,6 +18,9 @@ ordinary text the picture depends on the model. Six heads repair 81% of the loss
 Pythia but only 38% in SmolLM2, and the clock heads sit in different layers in each family. This independently
 converges with Gu et al. (2026), who found position concentrating in a few early heads of small RoPE models
 trained from scratch. It extends that finding to pretrained models, using a rescue design instead of ablation.
+The localization also has a practical use: in Pythia-410m read at 2–3× its trained length, keeping the clock
+heads' true rotation inside a short window while interpolating every other head cuts the loss of plain position
+interpolation by 26–38% (preregistered, 9 of 9 texts).
 
 ## 1. Introduction
 
@@ -189,15 +192,34 @@ acts on later tokens. Slowing only the 27 clock groups gives 94% of that change 
 random groups, matched per layer, gives 19%. Deep in the network, the next-token part of the lens barely moves
 (1 − cos 0.004) while the later-token part still does.
 
-### 4.5 A negative result: sparing clock heads from position interpolation
+### 4.5 Position interpolation: what clock heads need
 
 If clock heads are where position is read, one might spare them when squeezing positions to read past the
-trained length (position interpolation). In Pythia-410m at 4,096 tokens (trained on 2,048), that was the worst
+trained length (position interpolation, PI). In Pythia-410m at 4,096 tokens (trained on 2,048), that was the worst
 choice. Squeezing all heads gave a loss of 3.35. Sparing the 30 clock heads gave 6.27 (+87%), and sparing 30
-random heads gave 4.79 (+43%). It was worse on all 9 texts at both lengths tested. A reading after the fact,
-untested: a spared clock head sees rotation angles beyond anything in training, and the clock heads are exactly
-the heads most sensitive to angle. Localization tells you where the clock is read. It does not tell you that
-those heads should be left alone.
+random heads gave 4.79 (+43%). It was worse on all 9 texts at both lengths tested. The reading we gave after the
+fact: a spared clock head keeps its true angles but also sees query-key distances beyond anything in training, and
+the clock heads are the heads most sensitive to angle.
+
+We then tested that reading with new preregistered predictions (ClockHeadInterpolation part 2). The clock heads
+keep their real rotation but may attend only to the last 2,048 tokens, so they never meet an unseen distance;
+every other head is squeezed as in PI.
+
+| mean loss, 9 texts | T = 4,096 | T = 6,144 |
+|---|---|---|
+| PI, all heads | 3.35 | 4.57 |
+| clock heads real rotation + 2,048-token window, rest PI | **2.48 (−26%)** | **2.83 (−38%)** |
+| the same for 30 layer-matched random heads (3 draws) | 3.54 | 4.76 |
+| last 2,048 tokens only | 2.45 | 2.68 |
+
+The windowed clock heads beat PI on all 9 texts at both lengths, and the same treatment of random heads is worse
+than PI (both predictions held). An exploratory arm run afterwards separates the two ingredients. Windowed but still
+squeezed clock heads give 3.38, no better than PI; real rotation without a window gives 6.27. Only both together
+help. Windows of 64 and 8 tokens give 2.51 and 2.56, so the clock heads need very little context. Keeping token 0
+visible to them (an attention sink) hurts (3.21), as an unseen distance should. The limit: dropping the far past
+entirely is still about as good on average, so in this small model the fix removes PI's damage but does not yet
+make the extra context useful. Localization tells you where the clock is read; what those heads need is their true
+local angles and no unseen distances.
 
 ## 5. Discussion
 
@@ -217,11 +239,14 @@ so "the clock heads supply position" is the simplest reading, not the only one.
 principle run without a clock. Production models that leave out rotary encoding in some layers are consistent
 with this. The rescue protocol gives a direct, training-free way to measure how much of a given model depends
 on the clock, and where. It also says something practical about long-context methods. The clock heads are the
-sensitive point: methods that change the clock should be judged by what they do to these heads (Section 4.5).
+sensitive point. Giving them their true rotation inside a short window, while interpolating every other head,
+cut the loss of plain position interpolation by 26–38% in Pythia-410m (Section 4.5). Whether this improves stronger
+methods such as YaRN, or helps models that make good use of long context, is untested.
 
 ## 6. Limitations
 
-- Models of 1–1.7B parameters only, three families, two clock speeds.
+- Models of 1–1.7B parameters only, three families, two clock speeds. The interpolation test (4.5) used one
+  410M model, plain PI and 9 texts.
 - Induction is a synthetic task. The text measure is mean next-token loss on 32 passages of 128 tokens.
 - The original Qwen3 localization (4.1) and the read-cold/write-warm test (4.2) were run before the replication
   and used heads from an earlier analysis. The automatic rule later chose the same six Qwen3 heads.
