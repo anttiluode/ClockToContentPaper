@@ -52,4 +52,5 @@ At s = 0.67 (not scored) the pattern is the same: induction repair 96-100% for t
 
 ## Run
 `python generalise.py qwen|smol|pythia [--pilot]` -> `results_*.json`. About 3-5 minutes per model on an RTX 3060.
-Logs: `run_*.log`. Paper draft: [PAPER.md](PAPER.md); figure: `python make_figure.py`. The pilot also checked that restoring every head reproduces the normal model exactly.
+Logs: `run_*.log`. Paper draft: [PAPER.md](PAPER.md); figure: `python make_figure.py`. The Qwen3 pilot also checked that restoring every head reproduces the normal scores exactly; no such pilot
+was run for SmolLM2 or Pythia.
